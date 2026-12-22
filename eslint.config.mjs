@@ -1,9 +1,32 @@
-// ioBroker eslint template configuration file for js and ts files
-// Please note that esm or react based modules need additional modules loaded.
-import config from '@iobroker/eslint-config';
+// eslint configuration file for the plain JavaScript files of this adapter
+import js from '@eslint/js';
+import globals from 'globals';
+import prettierRecommended from 'eslint-plugin-prettier/recommended';
 
+// The rules below are those of @iobroker/eslint-config that apply to plain JavaScript.
+// The package itself is not used, because it needs the TypeScript, React, JSDoc and import plugins,
+// which this adapter doesn't use and which block updates of ESLint and TypeScript.
 export default [
-	...config,
+	js.configs.recommended,
+	prettierRecommended,
+	{
+		files: ['**/*.js'],
+		languageOptions: {
+			sourceType: 'commonjs',
+			globals: globals.node,
+		},
+		rules: {
+			curly: 'error',
+			'no-array-constructor': 'error',
+			'no-else-return': 'error',
+			'no-unused-vars': ['error', { ignoreRestSiblings: true, argsIgnorePattern: '^_', caughtErrors: 'all' }],
+			'no-var': 'error',
+			'prefer-const': 'error',
+			'prefer-rest-params': 'error',
+			'prefer-spread': 'error',
+			'prefer-template': 'error',
+		},
+	},
 	{
 		// specify files to exclude from linting here
 		ignores: [
@@ -20,16 +43,5 @@ export default [
 			'**/adapter-config.d.ts',
 			'widgets/**/*.js'
 		],
-	},
-	{
-		// you may disable some 'jsdoc' warnings - but using jsdoc is highly recommended
-		// as this improves maintainability. jsdoc warnings will not block build process.
-		rules: {
-			// 'jsdoc/require-jsdoc': 'off',
-			// 'jsdoc/require-param': 'off',
-			// 'jsdoc/require-param-description': 'off',
-			// 'jsdoc/require-returns-description': 'off',
-			// 'jsdoc/require-returns-check': 'off',
-		},
 	},
 ];

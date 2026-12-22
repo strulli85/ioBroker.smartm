@@ -1,8 +1,14 @@
-// iobroker prettier configuration file
-import prettierConfig from '@iobroker/eslint-config/prettier.config.mjs';
-
+// prettier configuration file, based on the one of @iobroker/eslint-config
 export default {
-	...prettierConfig,
+	printWidth: 120,
+	semi: true,
+	tabWidth: 4,
 	useTabs: true,
+	trailingComma: 'all',
 	singleQuote: false,
+	singleAttributePerLine: true,
+	endOfLine: 'lf',
+	bracketSpacing: true,
+	arrowParens: 'avoid',
+	quoteProps: 'as-needed',
 };
