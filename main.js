@@ -9,6 +9,12 @@
 const utils = require("@iobroker/adapter-core");
 const axios = require("axios");
 
+/** Pause between two polls in ms */
+const POLL_INTERVAL = 60 * 1000;
+
+/** Pauses in ms after the first, second, ... failed poll in a row, the last one is used for all further ones */
+const RETRY_DELAYS = [1, 2, 5, 15].map(minutes => minutes * 60 * 1000);
+
 class Smartm extends utils.Adapter {
 	/**
 	 * @param {Partial<utils.AdapterOptions>} [options] - some options
@@ -22,6 +28,10 @@ class Smartm extends utils.Adapter {
 		axios.defaults.timeout = 120000;
 		this.accessToken = null;
 		this.powerStationIds = [];
+		this.failedPolls = 0;
+		this.abortController = new AbortController();
+		/** @type {ioBroker.Timeout | undefined} */
+		this.pollTimeout = undefined;
 
 		this.on("ready", this.onReady.bind(this));
 		this.on("unload", this.onUnload.bind(this));
@@ -49,10 +59,7 @@ class Smartm extends utils.Adapter {
 			return;
 		}
 
-		this.reLoginTimeout = null;
-		this.reloadFlowDataInterval = null;
-		this.reloadStatisticsInterval = null;
-		this.login();
+		await this.poll();
 	}
 
 	/**
@@ -62,14 +69,51 @@ class Smartm extends utils.Adapter {
 	 */
 	onUnload(callback) {
 		try {
+			this.clearTimeout(this.pollTimeout);
+			this.abortController.abort();
 			this.setState("info.connection", false, true);
-			this.reLoginTimeout && this.clearTimeout(this.reLoginTimeout);
-			this.reloadFlowDataInterval && this.clearInterval(this.reloadFlowDataInterval);
-			this.reloadStatisticsInterval && this.clearInterval(this.reloadStatisticsInterval);
 			callback();
 		} catch (error) {
 			this.log.error(`Error in Unload Function: ${error}`);
 			callback();
+		}
+	}
+
+	/*
+	 * Read all data once and schedule the next poll afterwards.
+	 * This is the only place that starts a timer, so there is never more than one poll or login at the same time.
+	 */
+	async poll() {
+		let delay = POLL_INTERVAL;
+		try {
+			if (!this.accessToken) {
+				await this.login();
+			}
+			await this.reloadFlowData();
+			await this.reloadStatistics();
+			this.failedPolls = 0;
+		} catch (error) {
+			if (this.abortController.signal.aborted) {
+				//adapter is stopping
+				return;
+			}
+			//the token may be expired, so login again with the next poll
+			this.accessToken = null;
+			this.setState("info.connection", false, true);
+
+			delay = RETRY_DELAYS[Math.min(this.failedPolls, RETRY_DELAYS.length - 1)];
+			this.failedPolls++;
+			const message = `${error.message} - next attempt in ${delay / 60000} minute(s)`;
+			if (this.failedPolls === 1) {
+				this.log.error(message);
+			} else {
+				//do not repeat the error with every attempt
+				this.log.debug(message);
+			}
+		}
+
+		if (!this.abortController.signal.aborted) {
+			this.pollTimeout = this.setTimeout(() => this.poll(), delay);
 		}
 	}
 
@@ -79,54 +123,44 @@ class Smartm extends utils.Adapter {
 	async login() {
 		this.log.info(`login to smart-m server ${this.config.server}`);
 
-		//stop previous intervals
-		this.reloadFlowDataInterval && this.clearInterval(this.reloadFlowDataInterval);
-		this.reloadFlowDataInterval = null;
+		const result = await this.request("login", "post", "/backend/slenergy-sys/sys/login", {
+			captcha: "",
+			checkKey: "",
+			username: this.config.username,
+			password: this.config.password,
+			remember_me: true,
+		});
+		this.log.info("Login successful");
+		this.setState("info.connection", true, true);
+		this.accessToken = result.token;
+		await this.parseUserInfo(result.userInfo);
+		await this.parsePowerStationList(result.powerStationList);
+	}
 
-		this.reloadStatisticsInterval && this.clearInterval(this.reloadStatisticsInterval);
-		this.reloadStatisticsInterval = null;
+	/*
+	 * Send a request to the smart-m server and return the result, throws an error if it was not successful
+	 * @param {string} name - name of the request for log messages
+	 * @param {"get" | "post"} method - http method
+	 * @param {string} path - path on the server
+	 * @param {object} [data] - body of the request
+	 */
+	async request(name, method, path, data) {
+		let response;
 		try {
-			const response = await axios.post(`https://${this.config.server}/backend/slenergy-sys/sys/login`, {
-				captcha: "",
-				checkKey: "",
-				username: this.config.username,
-				password: this.config.password,
-				remember_me: true,
+			response = await axios.request({
+				method,
+				url: `https://${this.config.server}${path}`,
+				data,
+				headers: this.accessToken ? { "X-Access-Token": this.accessToken } : {},
+				signal: this.abortController.signal,
 			});
-			if (response.data.success) {
-				this.log.info("Login successful");
-				this.setState("info.connection", true, true);
-				this.accessToken = response.data.result.token;
-				this.parseUserInfo(response.data.result.userInfo);
-				this.parsePowerStationList(response.data.result.powerStationList);
-
-				//start reloading flow data every minute
-				this.reloadFlowData();
-				this.reloadFlowDataInterval = this.setInterval(() => {
-					this.reloadFlowData();
-				}, 1000 * 60);
-
-				//start reloading statistics every minute
-				this.reloadStatistics();
-				this.reloadStatisticsInterval = this.setInterval(() => {
-					this.reloadStatistics();
-				}, 1000 * 60);
-			} else {
-				this.setState("info.connection", false, true);
-				this.log.error(`Login failed: ${JSON.stringify(response.data, null, 2)}`);
-				//retry login in 1 minute
-				this.reLoginTimeout = this.setTimeout(() => {
-					this.login();
-				}, 1000 * 60);
-			}
 		} catch (error) {
-			this.setState("info.connection", false, true);
-			this.log.error(`Error obtaining access token: ${error}`);
-			//retry login in 1 minute
-			this.reLoginTimeout = this.setTimeout(() => {
-				this.login();
-			}, 1000 * 60);
+			throw new Error(`${name} failed: ${error.message}`, { cause: error });
 		}
+		if (!response.data?.success) {
+			throw new Error(`${name} failed: ${JSON.stringify(response.data)}`);
+		}
+		return response.data.result;
 	}
 
 	/*
@@ -145,7 +179,7 @@ class Smartm extends utils.Adapter {
 			native: {},
 		});
 
-		this.parseData("userInfo", userInfo);
+		await this.parseData("userInfo", userInfo);
 	}
 
 	/*
@@ -166,7 +200,7 @@ class Smartm extends utils.Adapter {
 
 		//create a subtree for each powerStation
 		this.powerStationIds = [];
-		for (const powerStation of powerStationList) {
+		for (const powerStation of powerStationList || []) {
 			this.powerStationIds.push(powerStation.id);
 			await this.setObjectNotExists(`powerStationList.${powerStation.id}`, {
 				type: "device",
@@ -177,7 +211,7 @@ class Smartm extends utils.Adapter {
 			});
 
 			//fill each powerStation subtree with data
-			this.parseData(`powerStationList.${powerStation.id}`, powerStation);
+			await this.parseData(`powerStationList.${powerStation.id}`, powerStation);
 		}
 	}
 
@@ -185,111 +219,58 @@ class Smartm extends utils.Adapter {
 	 * Reload flow data for all power stations
 	 */
 	async reloadFlowData() {
-		this.log.debug("Reloading flow data from smart-m server");
-
 		for (const powerStationId of this.powerStationIds) {
 			this.log.debug(`Reloading flow data of plant ${powerStationId}`);
-			try {
-				const currentDate = new Date();
-				const response = await axios.post(
-					`https://${this.config.server}/backend/slenergy-ops/ops/energy/storage/home/flow`,
-					{
-						powerStationId: powerStationId,
-						year: currentDate.getFullYear(),
-						month: currentDate.getMonth() + 1, //month is zero based
-						day: currentDate.getDate(),
-					},
-					{
-						headers: {
-							"X-Access-Token": this.accessToken,
-						},
-					},
-				);
-				if (response.data.success) {
-					this.log.debug(`flow data request successful${JSON.stringify(response.data, null, 2)}`);
-
-					const flowId = this.name2id(`powerStationList.${powerStationId}.flow`);
-					await this.setObjectNotExists(flowId, {
-						type: "channel",
-						common: {
-							name: flowId,
-						},
-						native: {},
-					});
-
-					this.parseData(flowId, response.data.result);
-				} else {
-					this.log.error(`reading flow data failed: ${JSON.stringify(response.data, null, 2)}`);
-					//retry login in 1 minute
-					this.reLoginTimeout = this.setTimeout(() => {
-						this.login();
-					}, 1000 * 60);
-					return;
-				}
-			} catch (error) {
-				this.log.error(`reading flow data failed: ${error}`);
-				//retry login in 1 minute
-				this.reLoginTimeout = this.setTimeout(() => {
-					this.login();
-				}, 1000 * 60);
-				return;
-			}
+			const currentDate = new Date();
+			const result = await this.request(
+				"reading flow data",
+				"post",
+				"/backend/slenergy-ops/ops/energy/storage/home/flow",
+				{
+					powerStationId: powerStationId,
+					year: currentDate.getFullYear(),
+					month: currentDate.getMonth() + 1, //month is zero based
+					day: currentDate.getDate(),
+				},
+			);
+			await this.saveResult(this.name2id(`powerStationList.${powerStationId}.flow`), result);
 		}
 	}
 
 	/*
-	 * Reload statistics
+	 * Reload statistics for all power stations
 	 */
 	async reloadStatistics() {
-		this.log.debug("Reloading statistics from smart-m server");
-
 		for (const powerStationId of this.powerStationIds) {
-			this.log.debug(`Reloading statistic of plant ${powerStationId}`);
-			try {
-				const response = await axios.get(
-					`https://${this.config.server}/backend/slenergy-ops/ops/energy/storage/overview-statistics/${
-						powerStationId
-					}`,
-					{
-						headers: {
-							"X-Access-Token": this.accessToken,
-						},
-					},
-				);
-				if (response.data.success) {
-					this.log.debug(`statistic data request successful${JSON.stringify(response.data, null, 2)}`);
-
-					const powerstationStatisticsId = this.name2id(`powerStationList.${powerStationId}.statistics`);
-					await this.setObjectNotExists(powerstationStatisticsId, {
-						type: "channel",
-						common: {
-							name: powerstationStatisticsId,
-						},
-						native: {},
-					});
-
-					this.parseData(powerstationStatisticsId, response.data.result);
-				} else {
-					this.log.error(`reading statistics failed: ${JSON.stringify(response.data, null, 2)}`);
-					//retry login in 1 minute
-					this.reLoginTimeout = this.setTimeout(() => {
-						this.login();
-					}, 1000 * 60);
-					return;
-				}
-			} catch (error) {
-				this.log.error(`reading statistics data failed: ${error}`);
-				//retry login in 1 minute
-				this.reLoginTimeout = this.setTimeout(() => {
-					this.login();
-				}, 1000 * 60);
-				return;
-			}
+			this.log.debug(`Reloading statistics of plant ${powerStationId}`);
+			const result = await this.request(
+				"reading statistics",
+				"get",
+				`/backend/slenergy-ops/ops/energy/storage/overview-statistics/${powerStationId}`,
+			);
+			await this.saveResult(this.name2id(`powerStationList.${powerStationId}.statistics`), result);
 		}
 	}
 
+	/*
+	 * Save the result of a request below a channel
+	 * @param {string} channelId - id of the channel
+	 * @param {object} result - result of the request
+	 */
+	async saveResult(channelId, result) {
+		this.log.debug(`${channelId}: ${JSON.stringify(result)}`);
+		await this.setObjectNotExists(channelId, {
+			type: "channel",
+			common: {
+				name: channelId,
+			},
+			native: {},
+		});
+		await this.parseData(channelId, result);
+	}
+
 	async parseData(parentIoBrokerId, jsonObject) {
-		const objectKeys = Object.keys(jsonObject);
+		const objectKeys = Object.keys(jsonObject || {});
 		for (const key of objectKeys) {
 			const jsType = typeof jsonObject[key];
 			const iobId = this.name2id(`${parentIoBrokerId}.${key}`);
@@ -303,7 +284,7 @@ class Smartm extends utils.Adapter {
 						},
 						native: {},
 					});
-					this.parseData(iobId, jsonObject[key]);
+					await this.parseData(iobId, jsonObject[key]);
 				}
 			} else {
 				//create state

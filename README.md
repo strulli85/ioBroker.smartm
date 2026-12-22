@@ -23,6 +23,8 @@ This Adapter reads Data of [Photovoltaik SLEnergy Plats](https://www.slenergy.co
 -->
 ### **WORK IN PROGRESS**
 
+- fixed: the number of requests to the cloud multiplied after connection errors
+- after repeated errors the adapter waits longer before the next login (1, 2, 5, then 15 minutes)
 - updated dependencies
 - tested with Node.js 26 and js-controller 8
 - timers are now managed by the adapter, so that they are always stopped together with it
