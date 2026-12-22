@@ -21,7 +21,7 @@ This Adapter reads Data of [Photovoltaik SLEnergy Plats](https://www.slenergy.co
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.0.6 (2026-12-22)
 
 - fixed: the number of requests to the cloud multiplied after connection errors
 - after repeated errors the adapter waits longer before the next login (1, 2, 5, then 15 minutes)
