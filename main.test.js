@@ -51,7 +51,8 @@ describe("communication with the cloud", () => {
 			new Promise((resolve, reject) => {
 				const minute = clock.now / MINUTE;
 				const login = url.endsWith("/login");
-				requests.push({ minute, login, token: headers["X-Access-Token"] });
+				const statistics = url.includes("/overview-statistics/");
+				requests.push({ minute, login, statistics, token: headers["X-Access-Token"] });
 				maxRunning = Math.max(maxRunning, ++running);
 				signal.addEventListener("abort", () => reject(new Error("canceled")));
 				setTimeout(() => {
@@ -72,6 +73,7 @@ describe("communication with the cloud", () => {
 	};
 
 	const logins = () => requests.filter(request => request.login).length;
+	const statistics = () => requests.filter(request => request.statistics).map(({ minute }) => Math.floor(minute));
 	const requestsBetween = (from, to) => requests.filter(({ minute }) => minute >= from && minute < to).length;
 
 	before(() => {
@@ -101,21 +103,42 @@ describe("communication with the cloud", () => {
 		clock.restore();
 	});
 
-	it("reads flow data and statistics once per minute with a single login", async () => {
+	it("reads the flow data once per minute with a single login", async () => {
 		await clock.tickAsync(10 * MINUTE);
 		assert.equal(logins(), 1);
-		assert.ok(requestsBetween(0, 10) <= 1 + 2 * 10);
-		assert.ok(requestsBetween(0, 10) >= 1 + 2 * 9);
+		const flow = requests.filter(({ login, statistics }) => !login && !statistics).length;
+		assert.ok(flow >= 9 && flow <= 10);
 		assert.equal(adapter.states["powerStationList.1.flow.power"], 42);
 		assert.equal(adapter.states["info.connection"], true);
+	});
+
+	it("reads the statistics at the start and then every 10 minutes", async () => {
+		await clock.tickAsync(35 * MINUTE);
+		assert.deepEqual(statistics(), [0, 10, 20, 30]);
+	});
+
+	it("does not read the statistics more often because of a new login, but repeats them if they failed", async () => {
+		await clock.tickAsync(5 * MINUTE);
+		fail = (_minute, login) => (login ? undefined : new Error("503"));
+		await clock.tickAsync(MINUTE);
+		fail = () => undefined;
+		await clock.tickAsync(3 * MINUTE);
+		assert.equal(logins(), 2);
+		assert.deepEqual(statistics(), [0]);
+
+		let failed = false;
+		fail = () => (requests.at(-1).statistics && !failed ? ((failed = true), new Error("503")) : undefined);
+		await clock.tickAsync(6 * MINUTE);
+		assert.equal(statistics().length, 3);
+		assert.ok(statistics()[2] - statistics()[1] <= 2);
 	});
 
 	it("does not send more requests after several short errors", async () => {
 		fail = minute => ([10, 20, 30].some(m => Math.abs(minute - m) < 0.6) ? new Error("503") : undefined);
 		await clock.tickAsync(60 * MINUTE);
 		assert.ok(logins() > 1);
-		assert.ok(requestsBetween(40, 60) <= 2 * 20);
-		assert.ok(requestsBetween(40, 60) >= 2 * 18);
+		assert.ok(requestsBetween(40, 60) <= 20 + 2);
+		assert.ok(requestsBetween(40, 60) >= 18 + 1);
 		assert.equal(maxRunning, 1);
 	});
 
@@ -129,7 +152,7 @@ describe("communication with the cloud", () => {
 
 		await clock.tickAsync(20 * MINUTE);
 		assert.equal(adapter.states["info.connection"], true);
-		assert.ok(requestsBetween(136, 140) >= 6);
+		assert.ok(requestsBetween(136, 140) >= 3);
 	});
 
 	it("waits longer if only the login works", async () => {

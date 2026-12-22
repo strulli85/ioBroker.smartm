@@ -12,6 +12,9 @@ const axios = require("axios");
 /** Pause between two polls in ms */
 const POLL_INTERVAL = 60 * 1000;
 
+/** Minimum time between two requests of the statistics in ms, they change slower than the flow data */
+const STATISTICS_INTERVAL = 10 * 60 * 1000;
+
 /** Pauses in ms after the first, second, ... failed poll in a row, the last one is used for all further ones */
 const RETRY_DELAYS = [1, 2, 5, 15].map(minutes => minutes * 60 * 1000);
 
@@ -29,6 +32,8 @@ class Smartm extends utils.Adapter {
 		this.accessToken = null;
 		this.powerStationIds = [];
 		this.failedPolls = 0;
+		/** Start of the last poll that read the statistics successfully, in ms of the monotonic clock */
+		this.lastStatistics = -Infinity;
 		this.abortController = new AbortController();
 		/** @type {ioBroker.Timeout | undefined} */
 		this.pollTimeout = undefined;
@@ -80,17 +85,21 @@ class Smartm extends utils.Adapter {
 	}
 
 	/*
-	 * Read all data once and schedule the next poll afterwards.
+	 * Read the flow data, and the statistics if they are due, and schedule the next poll afterwards.
 	 * This is the only place that starts a timer, so there is never more than one poll or login at the same time.
 	 */
 	async poll() {
+		const start = performance.now();
 		let delay = POLL_INTERVAL;
 		try {
 			if (!this.accessToken) {
 				await this.login();
 			}
 			await this.reloadFlowData();
-			await this.reloadStatistics();
+			if (start - this.lastStatistics >= STATISTICS_INTERVAL) {
+				await this.reloadStatistics();
+				this.lastStatistics = start;
+			}
 			this.failedPolls = 0;
 		} catch (error) {
 			if (this.abortController.signal.aborted) {
