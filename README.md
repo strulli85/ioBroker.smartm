@@ -21,6 +21,12 @@ This Adapter reads Data of [Photovoltaik SLEnergy Plats](https://www.slenergy.co
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- updated dependencies
+- tested with Node.js 26 and js-controller 8
+- timers are now managed by the adapter, so that they are always stopped together with it
+
 ### 0.0.5 (2026-03-11)
 
 - fixed some wrong versionnumbers detected by githab bot
@@ -44,7 +50,7 @@ This Adapter reads Data of [Photovoltaik SLEnergy Plats](https://www.slenergy.co
 
 MIT License
 
-Copyright (c) 2026 Christian Müller
+Copyright (c) 2026 Christian Müller <strulli85@users.noreply.github.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

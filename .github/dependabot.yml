@@ -22,14 +22,7 @@ updates:
     versioning-strategy: 'increase'
     cooldown:
       default-days: 7
-
-  - package-ecosystem: 'npm'
-    directory: '/src-admin'
-    schedule:
-      interval: 'cron'
-      timezone: 'Europe/Berlin'
-      cronjob: '0 0 1 * *'
-    open-pull-requests-limit: 20
-    versioning-strategy: 'increase'
-    cooldown:
-      default-days: 7
+    ignore:
+      # keep the node types at the major version of the minimum supported Node.js version
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']

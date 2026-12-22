@@ -63,9 +63,9 @@ class Smartm extends utils.Adapter {
 	onUnload(callback) {
 		try {
 			this.setState("info.connection", false, true);
-			this.reLoginTimeout && clearTimeout(this.reLoginTimeout);
-			this.reloadFlowDataInterval && clearInterval(this.reloadFlowDataInterval);
-			this.reloadStatisticsInterval && clearInterval(this.reloadStatisticsInterval);
+			this.reLoginTimeout && this.clearTimeout(this.reLoginTimeout);
+			this.reloadFlowDataInterval && this.clearInterval(this.reloadFlowDataInterval);
+			this.reloadStatisticsInterval && this.clearInterval(this.reloadStatisticsInterval);
 			callback();
 		} catch (error) {
 			this.log.error(`Error in Unload Function: ${error}`);
@@ -80,10 +80,10 @@ class Smartm extends utils.Adapter {
 		this.log.info(`login to smart-m server ${this.config.server}`);
 
 		//stop previous intervals
-		this.reloadFlowDataInterval && clearInterval(this.reloadFlowDataInterval);
+		this.reloadFlowDataInterval && this.clearInterval(this.reloadFlowDataInterval);
 		this.reloadFlowDataInterval = null;
 
-		this.reloadStatisticsInterval && clearInterval(this.reloadStatisticsInterval);
+		this.reloadStatisticsInterval && this.clearInterval(this.reloadStatisticsInterval);
 		this.reloadStatisticsInterval = null;
 		try {
 			const response = await axios.post(`https://${this.config.server}/backend/slenergy-sys/sys/login`, {
@@ -102,13 +102,13 @@ class Smartm extends utils.Adapter {
 
 				//start reloading flow data every minute
 				this.reloadFlowData();
-				this.reloadFlowDataInterval = setInterval(() => {
+				this.reloadFlowDataInterval = this.setInterval(() => {
 					this.reloadFlowData();
 				}, 1000 * 60);
 
 				//start reloading statistics every minute
 				this.reloadStatistics();
-				this.reloadStatisticsInterval = setInterval(() => {
+				this.reloadStatisticsInterval = this.setInterval(() => {
 					this.reloadStatistics();
 				}, 1000 * 60);
 			} else {

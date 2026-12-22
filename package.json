@@ -4,7 +4,7 @@
   "description": "This Adapter reads Data of Slenergy-Photovoltaic-Plants over SmartM",
   "author": {
     "name": "Christian Müller",
-    "email": ""
+    "email": "strulli85@users.noreply.github.com"
   },
   "homepage": "https://github.com/strulli85/ioBroker.smartm",
   "license": "MIT",

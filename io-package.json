@@ -83,7 +83,7 @@
       "zh-cn": "通过 SmartM 读取 Slenergy 光伏电站的数据"
     },
     "authors": [
-      "Christian Müller"
+      "Christian Müller <strulli85@users.noreply.github.com>"
     ],
     "keywords": [
       "Photovoltaic",
